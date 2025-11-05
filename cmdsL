@@ -1,0 +1,144 @@
+-- AvenNe (Script Completo) - ServerScriptService/AvenNe
+
+-- CONFIGURAÇÕES DO SISTEMA
+local AdminUserIds = {
+    12345678, -- Substitua pelo seu UserId
+    -- Adicione outros UserIds de administradores
+}
+
+local Prefix = ";" -- Prefixo dos comandos
+local GroupId = 123456 -- Substitua com o ID do seu grupo se necessário
+local MinRank = 0 -- Rank mínimo para administradores do grupo
+
+-- Serviços
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RemoteEvent = Instance.new("RemoteEvent")
+RemoteEvent.Name = "AvenNe_Notification"
+RemoteEvent.Parent = ReplicatedStorage
+
+-- Funções de Apoio
+
+-- Verifica se o jogador é admin
+local function isAdmin(player)
+    if not player then return false end
+    for _, id in ipairs(AdminUserIds) do
+        if player.UserId == id then return true end
+    end
+    if GroupId > 0 then
+        local rank = player:GetRankInGroup(GroupId)
+        if rank >= MinRank then return true end
+    end
+    return false
+end
+
+-- Encontrar jogadores com base no nome ou parte dele
+local function findPlayerByNamePart(part)
+    part = part:lower()
+    local results = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Name:lower():find(part) or (p.DisplayName and p.DisplayName:lower():find(part)) then
+            table.insert(results, p)
+        end
+    end
+    return results
+end
+
+-- Enviar mensagem para o cliente
+local function sendNotification(player, message)
+    if RemoteEvent then
+        RemoteEvent:FireClient(player, message)
+    end
+end
+
+-- Executar Comandos
+local function executeCommand(player, raw)
+    local pref = Prefix
+    if raw:sub(1, #pref) ~= pref then return end
+    if not isAdmin(player) then
+        sendNotification(player, "Você não tem permissão para usar comandos.")
+        return
+    end
+
+    local body = raw:sub(#pref + 1)
+    local parts = {}
+    for w in body:gmatch("%S+") do table.insert(parts, w) end
+    local cmd = parts[1] and parts[1]:lower() or ""
+    table.remove(parts, 1)
+
+    -- Comandos do Admin
+    if cmd == "ping" then
+        sendNotification(player, "Pong!")
+    elseif cmd == "help" then
+        sendNotification(player, "Comandos disponíveis:\n;ping - Teste de latência\n;help - Lista de comandos")
+    elseif cmd == "bring" then
+        local targetName = parts[1]
+        local targets = findPlayerByNamePart(targetName)
+        if #targets == 1 then
+            local target = targets[1]
+            target:MoveTo(player.Character.HumanoidRootPart.Position)
+            sendNotification(player, "Você trouxe " .. target.Name .. " até você.")
+            sendNotification(target, "Você foi trazido até " .. player.Name)
+        else
+            sendNotification(player, "Jogador não encontrado ou múltiplos resultados.")
+        end
+    elseif cmd == "freeze" then
+        local targetName = parts[1]
+        local targets = findPlayerByNamePart(targetName)
+        if #targets == 1 then
+            local target = targets[1]
+            local humanoid = target.Character and target.Character:FindFirstChild("Humanoid")
+            if humanoid then
+                humanoid.PlatformStand = true
+                sendNotification(player, target.Name .. " está agora congelado.")
+                sendNotification(target, "Você foi congelado por " .. player.Name)
+            end
+        else
+            sendNotification(player, "Jogador não encontrado ou múltiplos resultados.")
+        end
+    else
+        sendNotification(player, "Comando não reconhecido.")
+    end
+end
+
+-- Monitorando o chat dos jogadores
+Players.PlayerAdded:Connect(function(player)
+    player.Chatted:Connect(function(message)
+        executeCommand(player, message)
+    end)
+end)
+
+-- GUI no Cliente para notificação (LocalScript)
+local function createNotificationGui(player, message)
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "AvenNe_Notification_GUI"
+    screenGui.Parent = player:WaitForChild("PlayerGui")
+
+    -- Criar o frame de notificação
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 300, 0, 100)
+    frame.Position = UDim2.new(0.5, -150, 0, -50)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BackgroundTransparency = 0.5
+    frame.BorderSizePixel = 0
+    frame.Parent = screenGui
+
+    -- Criar o texto da notificação
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.Text = message
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.TextSize = 20
+    textLabel.TextWrapped = true
+    textLabel.BackgroundTransparency = 1
+    textLabel.Parent = frame
+
+    -- Timer para desaparecer a notificação
+    wait(5)
+    screenGui:Destroy()
+end
+
+-- Recebe notificações do servidor para exibir ao cliente
+RemoteEvent.OnClientEvent:Connect(function(message)
+    createNotificationGui(game.Players.LocalPlayer, message)
+end)
